@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Medication Alert System</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="loginPage" class="container">
+  <h2>เข้าสู่ระบบ</h2>
+  <input type="email" id="loginEmail" placeholder="Email" />
+  <input type="password" id="loginPass" placeholder="Password" />
+  <button onclick="loginUser()">เข้าสู่ระบบ</button>
+  <p>ยังไม่มีบัญชี? <a href="#" onclick="showPage('registerPage')">สมัครสมาชิก</a></p>
+</div>
+
+<div id="registerPage" class="container hidden">
+  <h2>สมัครสมาชิก</h2>
+  <input type="email" id="regEmail" placeholder="Email" />
+  <input type="password" id="regPass" placeholder="Password" />
+  <button onclick="registerUser()">สมัครสมาชิก</button>
+  <p>มีบัญชีแล้ว? <a href="#" onclick="showPage('loginPage')">เข้าสู่ระบบ</a></p>
+</div>
+
+<div id="mainPage" class="container hidden">
+  <h2>รายการยา</h2>
+  <button onclick="showPage('addPage')">+ เพิ่มยา</button>
+  <button id="soundToggle" onclick="toggleSound()">🔊 เปิดเสียงแจ้งเตือน</button>
+  <div id="reminderList"></div>
+</div>
+
+<div id="addPage" class="container hidden">
+  <h2>เพิ่ม/แก้ไขยา</h2>
+
+  <label>ชื่อยา</label>
+  <input type="text" id="medName" placeholder="เช่น พาราเซตามอล" />
+  <button type="button" onclick="startDictation('medName')">🎤 พูดชื่อยา</button>
+
+  <label>ปริมาณยา</label>
+  <input type="text" id="dosage" placeholder="เช่น 1 เม็ด" />
+  <button type="button" onclick="startDictation('dosage')">🎤 พูดปริมาณยา</button>
+
+  <label>เวลาแจ้งเตือน</label>
+  <input type="time" id="time" />
+  <button type="button" onclick="startTimeDictation('time')">🎤 พูดเวลา</button>
+
+  <button onclick="saveMedicine()">บันทึก</button>
+  <button onclick="cancelAdd()">ยกเลิก</button>
+</div>
+
+<div id="popupPage" class="popup hidden">
+  <div class="container">
+    <h2 id="popupText"></h2>
+    <button onclick="acknowledgePopup()">รับทราบ</button>
+  </div>
+</div>
+
+<script>
+  // SPA หน้า
+  function showPage(pageId){
+    ['loginPage','registerPage','mainPage','addPage','popupPage'].forEach(p=>{
+      document.getElementById(p).classList.add('hidden');
+    });
+    document.getElementById(pageId).classList.remove('hidden');
+  }
+
+  // ฟังก์ชันพูดชื่อและปริมาณ
+  function startDictation(inputId){
+    if(!('webkitSpeechRecognition' in window)){
+      alert('เบราว์เซอร์ไม่รองรับ Voice Recognition');
+      return;
+    }
+    const recognition = new webkitSpeechRecognition();
+    recognition.lang = 'th-TH';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.start();
+    recognition.onresult = function(event){
+      const transcript = event.results[0][0].transcript;
+      document.getElementById(inputId).value = transcript;
+    };
+    recognition.onerror = function(event){ console.error('Speech recognition error', event.error); };
+  }
+
+  // ฟังก์ชันพูดเวลาแบบภาษาไทย
+  function thaiTimeToHHMM(text){
+    // แปลงคำพูดภาษาไทย เช่น "แปดโมงสามสิบ" -> "08:30"
+    const numbers = {ศูนย์:0,หนึ่ง:1,สอง:2,สาม:3,สี่:4,ห้า:5,หก:6,เจ็ด:7,แปด:8,เก้า:9,สิบ:10};
+    let h=0,m=0;
+    // หา ชั่วโมง
+    let hourMatch = text.match(/(.+)โมง/);
+    if(hourMatch){
+      const hText = hourMatch[1].trim();
+      if(hText === 'สิบ') h=10;
+      else if(hText.length===2) h=numbers[hText[0]]*10 + numbers[hText[1]];
+      else h = numbers[hText] || 0;
+    }
+    // หา นาที
+    let minMatch = text.match(/โมง(.+)/);
+    if(minMatch){
+      const mText = minMatch[1].replace('นาที','').trim();
+      if(mText.length===2) m = numbers[mText[0]]*10 + numbers[mText[1]];
+      else m = numbers[mText] || 0;
+    }
+    return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+  }
+
+  function startTimeDictation(inputId){
+    if(!('webkitSpeechRecognition' in window)){
+      alert('เบราว์เซอร์ไม่รองรับ Voice Recognition');
+      return;
+    }
+    const recognition = new webkitSpeechRecognition();
+    recognition.lang = 'th-TH';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    recognition.start();
+
+    recognition.onresult = function(event){
+      const transcript = event.results[0][0].transcript;
+      try{
+        const timeStr = thaiTimeToHHMM(transcript);
+        document.getElementById(inputId).value = timeStr;
+      } catch(e){
+        alert('ไม่สามารถแปลงเวลาได้ ลองพูดใหม่');
+      }
+    };
+
+    recognition.onerror = function(event){ console.error('Speech recognition error', event.error); };
+  }
+
+  // ข้อมูลผู้ใช้
+  function registerUser(){
+    const email = document.getElementById("regEmail").value;
+    const pass = document.getElementById("regPass").value;
+    if(!email||!pass){alert("กรอกข้อมูลให้ครบ"); return;}
+    localStorage.setItem("userEmail",email);
+    localStorage.setItem("userPass",pass);
+    alert("สมัครสมาชิกสำเร็จ!");
+    showPage('loginPage');
+  }
+
+  function loginUser(){
+    const email = document.getElementById("loginEmail").value;
+    const pass = document.getElementById("loginPass").value;
+    const savedEmail = localStorage.getItem("userEmail");
+    const savedPass = localStorage.getItem("userPass");
+    if(email===savedEmail && pass===savedPass){
+      showPage('mainPage');
+      renderMedicines();
+    }else{ alert("อีเมลหรือรหัสผ่านไม่ถูกต้อง"); }
+  }
+
+  // ข้อมูลยา
+  let meds = JSON.parse(localStorage.getItem("meds") || "[]");
+  let editIndex = -1;
+  let soundEnabled = true;
+
+  function toggleSound(){
+    soundEnabled = !soundEnabled;
+    document.getElementById("soundToggle").innerText = soundEnabled?"🔊 เปิดเสียงแจ้งเตือน":"🔇 ปิดเสียงแจ้งเตือน";
+  }
+
+  function renderMedicines(){
+    const list = document.getElementById("reminderList");
+    list.innerHTML="";
+    meds.forEach((r,i)=>{
+      const div = document.createElement("div");
+      div.className="reminder-item";
+      div.innerHTML=`<strong>${r.name}</strong> (${r.dosage}) - ${r.time}
+        <button onclick="editMedicine(${i})">แก้ไข</button>
+        <button onclick="deleteMedicine(${i})">ลบ</button>`;
+      list.appendChild(div);
+    });
+    localStorage.setItem("meds",JSON.stringify(meds));
+  }
+
+  function editMedicine(i){
+    editIndex = i;
+    document.getElementById("medName").value = meds[i].name;
+    document.getElementById("dosage").value = meds[i].dosage;
+    document.getElementById("time").value = meds[i].time;
+    showPage('addPage');
+  }
+
+  function deleteMedicine(i){
+    if(confirm("ลบรายการนี้หรือไม่?")){
+      meds.splice(i,1);
+      renderMedicines();
+    }
+  }
+
+  function saveMedicine(){
+    const name = document.getElementById("medName").value;
+    const dosage = document.getElementById("dosage").value;
+    const time = document.getElementById("time").value;
+    if(!name||!dosage||!time){ alert("กรอกข้อมูลให้ครบ"); return;}
+    if(editIndex>=0){ meds[editIndex]={name,dosage,time,notified:false}; editIndex=-1;}
+    else{ meds.push({name,dosage,time,notified:false});}
+    renderMedicines();
+    showPage('mainPage');
+  }
+
+  function cancelAdd(){ editIndex=-1; showPage('mainPage'); }
+
+  function showPopup(r){
+    document.getElementById("popupText").innerText=`ถึงเวลาทานยา ${r.name} ปริมาณ ${r.dosage} แล้วค่ะ`;
+    document.getElementById("popupPage").classList.remove('hidden');
+    if(soundEnabled){
+      const utter = new SpeechSynthesisUtterance(`ถึงเวลาทานยา ${r.name} ปริมาณ ${r.dosage} แล้วค่ะ`);
+      speechSynthesis.speak(utter);
+    }
+  }
+
+  function acknowledgePopup(){
+    document.getElementById("popupPage").classList.add('hidden');
+  }
+
+  setInterval(()=>{
+    const now = new Date();
+    const current = now.toTimeString().slice(0,5);
+    meds.forEach(r=>{
+      if(r.time===current && !r.notified){
+        showPopup(r);
+        r.notified=true;
+      }
+    });
+    localStorage.setItem("meds",JSON.stringify(meds));
+  },60000);
+
+  showPage('loginPage');
+</script>
+</body>
+</html>
